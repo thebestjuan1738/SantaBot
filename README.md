@@ -218,3 +218,13 @@ DEVELOPMENT.md         commands and working rules for changing the project
   (CERN-OHL-W-2.0), fetched into `vendor/`, not redistributed here; joint gains from RoboParty's RPO_CFG.
 - **Implementation:** written with Claude Code (Claude Opus 5.5); every result was run, measured and reviewed by
   the team.
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE).
+
+- The policy exports in `exports/` were trained by the TA with the
+  [LearningRL](https://github.com/mark-helwig/LearningRL) pipeline; they are included so the results can be
+  reproduced. LearningRLsim and the training code are the TA's and are not part of this repository.
+- The Roboto Origin model (`rpo_description`) is not redistributed here: `tools/fetch_assets.py` downloads it under
+  its own license (CERN-OHL-W-2.0).
