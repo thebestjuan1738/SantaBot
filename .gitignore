@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+vendor/
+runs/
+exports/_test_*/
+.claude/
+~$*
+
+videos/*.mp4

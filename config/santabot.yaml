@@ -1,0 +1,213 @@
+# SantaBot display -- every tunable number in one place.
+#
+# Scene geometry is given in INCHES, exactly as the brief states it, and
+# converted to metres in santabot/layout.py. Everything else is SI.
+#
+# World frame: the two tables sit end to end along +x with their FRONT edges on
+# y = 0 and their depth running toward +y. The seam where they touch is x = 0.
+# The robot faces +y (toward the tables), so its LEFT is -x. The gifts start on
+# the left table and are moved to the mirror-image spots on the right table.
+
+scene:
+  table:
+    length_in: 60.0        # along x
+    depth_in: 24.0         # along y
+    # "Waist level of the Roboto Origin": the pelvis (base_link) stands at
+    # 0.75 m in the nominal pose, and its collision hull spans 0.66-0.82 m.
+    # 29.5 in = 0.749 m. Change this one number if your tables differ.
+    height_in: 29.5
+    top_thickness_in: 1.0
+    leg_in: 2.0
+  gifts:
+    # Order the robot moves them in.
+    - name: small_gift
+      size_in: 8.0
+      mass_kg: 0.20        # empty cardboard; measure your real boxes
+      # Seam-side face 6 in from the seam edge (the table side closest to home).
+      side_offset_in: 6.0
+    - name: large_gift
+      size_in: 12.0
+      mass_kg: 0.45
+      # To the LEFT of the small gift, this gap between their faces. The brief
+      # says 6 in; the team widened it to 9 in (2026-11-23) to make room for the
+      # tree between the two placed gifts.
+      gap_left_of_previous_in: 9.0
+  # Front face of each gift, measured from the table's front edge. The brief
+  # does not fix this. 2 in keeps both gifts inside the Origin's ~0.43 m
+  # shoulder-to-wrist reach; at 6 in the 8 in gift's centre is out of reach
+  # (see README "Reach check"). 1 in since 2026-12-01 (log #30): with
+  # locomanip_v2_9999 unassisted, 4/6 trials passed vs 1/6 at 2 in. Set the real
+  # gifts the same way on the hardware tables.
+  gift_front_setback_in: 1.0
+  gift_friction: 0.9
+  home:
+    # 1 ft from the touching edges, on the seam line, facing the tables.
+    distance_from_edge_in: 12.0
+  tree:
+    # On the destination table, centred in the gap between where the small and
+    # large gifts are placed (x is computed from the gift goals), at this depth
+    # from the front edge -- behind the gifts, clear of the robot's forearms --
+    # so the gifts end up arranged under the tree.
+    y_in: 17.0
+    base_radius_in: 5.0
+    height_in: 30.0
+
+robot:
+  # Pinned to the same rpo_description revision as the TA's LearningRL gitman.yml.
+  mjcf: vendor/rpo_description/mjcf/rpo.xml
+  spawn_height_m: 0.75
+  # Forearm contact pads: capsules on each elbow_yaw_link, from the elbow to the
+  # wrist. They stand in for the forearm shell and give a clean squeeze contact.
+  forearm_pad:
+    from_x: 0.03
+    to_x: 0.135
+    radius: 0.030
+    friction: 1.2
+  wrist_site_x: 0.135      # wrist point on the forearm axis, elbow_yaw_link frame
+
+physics:
+  # Elliptic friction cones with impratio 10 stop a squeezed box from slowly
+  # creeping through the forearms (MuJoCo's default pyramidal/1 lets a 0.45 kg
+  # box slide ~1 cm/s). Applies to every contact, feet included -- a sim
+  # choice to re-check against the hardware's actual grip.
+  cone: elliptic
+  impratio: 10.0
+
+control:
+  # Defaults used when no policy export is loaded. A loaded export's
+  # config.yaml (sim_dt, decimation, gains, default pose) always wins.
+  sim_dt: 0.005
+  decimation: 4            # 50 Hz high-level + policy rate
+  # Who drives the arms. "auto": the policy, when its export observes the
+  # hand_track command (LearningRL-RPO-LocoManipulation-v0) -- the controller
+  # then sends wrist targets instead of joint angles. Otherwise the controller
+  # overrides the arm joints with its IK solution. "override" forces the latter.
+  arm_control: auto
+  # Extra damping on the arm joints (1.0 = as trained). x2 passed 3/6 trials vs
+  # 4/6 and did not reduce the body lurch (log #32).
+  arm_kd_scale: 1.0
+
+navigation:
+  max_forward_mps: 0.25    # within the RPO flat-walk command range (+/-0.35)
+  max_reverse_mps: 0.12
+  max_yaw_rate: 0.45       # rad/s, within the trained +/-0.5
+  # Sideways motion is ONLY a small alignment correction (stepping in to a table,
+  # holding position). Travel between tables is forward/reverse/turn only.
+  max_lateral_mps: 0.08
+  k_lateral: 1.2
+  accel_mps2: 0.25
+  yaw_accel: 0.8
+  pos_tolerance_m: 0.03
+  yaw_tolerance_rad: 0.05
+  turn_in_place_above_rad: 0.35   # heading error above which it stops and turns
+  # within this of a stop that has a final heading, stop steering at the point:
+  # turn (the short way) to the final heading, then finish square-on (forward/back
+  # plus a small sideways correction). Avoids orbiting an overshot point (log #26).
+  final_align_within_m: 0.20
+  k_heading: 1.6
+  k_distance: 1.2
+  approach_distance_m: 0.40   # pelvis-to-table-edge where it stops before stepping in
+  grasp_standoff_m: 0.11      # pelvis centre to table edge when grasping (hull front is +0.054)
+  back_off_m: 0.30            # reverse distance after a pick or place
+  # While the arms work the robot should stand still; a trained policy can give
+  # ground (locomanip_walkv1_7999 drifted 26 cm back while reaching). Beyond
+  # start_m (or yaw_start_rad) it walks back to the spot it arrived at, forward
+  # or reverse only, until under stop_m / yaw_stop_rad.
+  station_keeping:
+    enabled: true
+    start_m: 0.04
+    stop_m: 0.015
+    yaw_start_rad: 0.08
+    yaw_stop_rad: 0.03
+    max_mps: 0.15
+    # with a trained policy, the arm path pauses while the body is this far off
+    # its spot (it backed off 19-26 cm while reaching), and resumes once back
+    pause_arms_beyond_m: 0.06
+  # Command calibration for a trained policy: the controller decides the speed it
+  # WANTS, and these tables give the command that produces it. Pairs are
+  # [achieved, command], measured open-floor with tools/velocity_sweep.py, one
+  # entry per export directory name. Any nonzero wish is raised past the dead
+  # zone. Not used in assisted mode. Re-measure for every new export; an export
+  # with no entry runs uncalibrated (with a warning).
+  policy_command_map:
+    enabled: true
+    # 2026-11-23: stands still for |cmd| <= ~0.12, undershoots forward speed by
+    # ~0.13 m/s and yaw rate by ~27 %.
+    locomanip_walkv1_7999:
+      forward: [[0.0, 0.16], [0.07, 0.17], [0.14, 0.25], [0.27, 0.40], [0.44, 0.60]]
+      reverse: [[0.0, 0.17], [0.29, 0.30]]
+      yaw:     [[0.0, 0.16], [0.18, 0.25], [0.33, 0.45], [0.58, 0.80]]
+      # sideways: dead zone <= 0.10 (0.15 -> ~0.10, 0.20 -> ~0.165, 0.30 -> ~0.24)
+      lateral: [[0.0, 0.14], [0.10, 0.15], [0.165, 0.20], [0.24, 0.30]]
+    # 2026-12-01 (taller stance + forearm_level retrain, model_9999): forward dead
+    # zone up to ~0.15 (0.25 -> 0.09, 0.40 -> 0.23, 0.60 -> 0.43); reverse
+    # -0.12 -> 0, -0.30 -> -0.29; yaw ~78 %; sideways dead <= 0.10 then ~1:1.
+    # While turning or side-stepping it walks BACKWARDS ~0.13 m/s at vx = 0;
+    # +0.15-0.16 forward cancels it (forward_while_stepping, signed).
+    locomanip_v2_9999:
+      forward: [[0.0, 0.17], [0.09, 0.25], [0.23, 0.40], [0.43, 0.60]]
+      reverse: [[0.0, 0.17], [0.29, 0.30]]
+      yaw:     [[0.0, 0.16], [0.20, 0.25], [0.34, 0.45], [0.60, 0.80]]
+      lateral: [[0.0, 0.14], [0.16, 0.15], [0.21, 0.20], [0.285, 0.30]]
+      forward_while_stepping: [[-0.29, -0.30], [-0.13, 0.0], [-0.04, 0.10], [0.0, 0.155], [0.09, 0.25], [0.23, 0.40], [0.43, 0.60]]
+      # turning, it also drifts sideways toward the turn (+0.08-0.16 m/s at
+      # 0.3-0.6 cmd, a ~0.3 m arc); -0.13 * sign(yaw) sideways cancels most of it.
+      # Scaled by wanted |yaw| / 0.2, so small heading trims get little of it.
+      lateral_while_turning: 0.13
+      lateral_while_turning_full_at: 0.2
+
+manipulation:
+  # Wrists are commanded slightly INSIDE the gift faces; the resulting PD error
+  # is the squeeze. Forearm axis sits pad-radius outside the contact surface.
+  squeeze_inset_m: 0.025
+  toe_in_m: 0.02              # elbows this much wider than the wrists
+  ik_elbow_weight: 0.3        # how strictly the forearm follows the gift side
+  open_clearance_m: 0.05      # extra clearance per side when opening
+  grasp_depth_frac: 0.75      # wrist this far along the gift depth (0 = front face); 0.55 until log #27
+                              # (small gift: 5.0 -> 0.3 cm); the large gift overrides it below
+  ready_pullback_m: 0.12      # how far behind the grasp line the wrists wait
+  lift_m: 0.07                # commanded; PD sag under load leaves ~4 cm actual
+  # Extra lift when a trained policy drives the arms: locomanip_walkv1_7999
+  # stands ~7 cm lower (locomanip_v2_9999 stands at 0.745-0.75 m, like the default) and the large gift sank ~9 cm while carried (log #14).
+  policy_extra_lift_m: 0.05
+  carry_pullin_m: 0.03
+  place_drop_m: 0.006         # release this far above the table contact
+  move_time_s: 1.2            # default duration of one arm move (min-jerk)
+  # duration of the outstretch moves (ready arms, reach); move_time_s if unset.
+  # 2.0-3.0 s removed the body's table bumps but passed fewer trials (log #33)
+  # reach_time_s: 2.0
+  squeeze_time_s: 0.8
+  settle_time_s: 0.4
+  arm_gain_scale_holding: 1.0 # multiply arm Kp while holding (tune squeeze force)
+  # Per-gift overrides. Large gift (2026-12-01, log #25): with locomanip_v2_9999
+  # its grip fell from 36 N to 0 during the carry, it slid ~6 cm forward in the
+  # arms and sank below the table top before placing. Wrists deeper inside the
+  # faces (harder squeeze) and lifted higher for the carry, until lowered to place.
+  per_gift:
+    small_gift:                 # same offsets as the large gift (log #26)
+      squeeze_inset_m: 0.05
+      extra_lift_m: 0.05
+    large_gift:
+      # deeper does not help the large gift: 0.75 put its wrists at the trained
+      # 0.40 m forward limit (clamped, it rode loose); 0.65 gripped but it slid
+      # ~7 cm forward in the arms and landed 5.8 cm off (log #27-28)
+      grasp_depth_frac: 0.55
+      squeeze_inset_m: 0.05     # default 0.025
+      extra_lift_m: 0.05        # on top of lift_m (+ policy_extra_lift_m)
+
+assist:
+  # "full": the pelvis is held on the commanded path by a soft weld to a
+  # moving mocap frame, and the legs run a scripted stepping pattern. This is
+  # the pre-training stand-in and is labelled ASSISTED in every output.
+  # "none": the ONNX policy must balance and walk the robot itself.
+  weld_solref: [0.02, 1.0]
+  gait_hz: 1.25               # 0.8 s period, the same as the RPO walk task's alternating-gait clock
+  hip_amp: 0.22
+  knee_amp: 0.45
+  ankle_amp: 0.20
+  turn_step_scale: 0.6
+
+trial:
+  max_time_s: 180.0
+  fall_height_m: 0.45
+  gift_place_tolerance_m: 0.05
